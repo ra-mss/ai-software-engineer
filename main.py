@@ -1,5 +1,8 @@
+import os
 import uvicorn
 from fastapi import FastAPI
+from fastapi.responses import FileResponse
+from fastapi.middleware.cors import CORSMiddleware
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from langchain_core.messages import HumanMessage
@@ -16,6 +19,14 @@ app = FastAPI(
     version="1.0.0"
 )
 
+# Habilitar CORS por si se abre main.html directamente desde el explorador de archivos
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
 class TaskRequest(BaseModel):
     task: str
 
@@ -25,6 +36,12 @@ class TaskResponse(BaseModel):
     trace_url: str | None = None
     iterations: int = 0
     errors_detected: list[str] = []
+
+# Sirve la nueva interfaz web al entrar a http://localhost:8000
+@app.get("/")
+def serve_frontend():
+    html_path = os.path.join(os.path.dirname(__file__), "static", "main.html")
+    return FileResponse(html_path)
 
 @app.post("/execute", response_model=TaskResponse)
 def execute_task(request: TaskRequest):
@@ -44,7 +61,7 @@ def execute_task(request: TaskRequest):
     def get_safe_trace_url():
         if hasattr(langfuse_handler, "get_trace_url"):
             return langfuse_handler.get_trace_url()
-        return "Traza registrada. Revisa tu dashboard en cloud.langfuse.com"
+        return "Seguimiento registrado. Revisa el dashboard en cloud.langfuse.com"
 
     try:
         final_state = app_graph.invoke(initial_state, config=config)

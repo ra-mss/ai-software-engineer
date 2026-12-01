@@ -1,0 +1,212 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Software Engineering System - Prototipo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-slate-950 text-slate-100 min-h-screen flex flex-col justify-between font-sans">
+
+    <!-- Barra superior -->
+    <header class="border-b border-slate-800 bg-slate-900/70 backdrop-blur">
+        <div class="max-w-4xl mx-auto px-6 py-4 flex items-center justify-between">
+            <div>
+                <h1 class="text-xl font-bold text-indigo-400">AI Software Engineering System</h1>
+                <p class="text-xs text-slate-400">Orquestación multi-agente         (Herramientas: LangGraph + FastAPI + Qdrant + Langfuse)</p>
+            </div>
+            <span class="px-3 py-1 text-xs font-medium rounded-full bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
+                Autor: ra-mss
+            </span>
+        </div>
+    </header>
+
+    <!-- Contenido principal -->
+    <main class="max-w-4xl w-full mx-auto px-6 py-8 flex-grow space-y-6">
+
+        <!-- Tarjeta de entrada (o dale un prompt) -->
+        <section class="bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg">
+            <div class="flex items-center justify-between mb-3">
+                <label for="taskInput" class="block text-sm font-semibold text-slate-200">
+                    Describe la tarea para la que requieras código (o el prompt)
+                </label>
+                <div class="space-x-2">
+                    <button type="button" onclick="setExample('simple')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                        Ejemplo básico
+                    </button>
+                    <button type="button" onclick="setExample('complejo')" class="text-xs px-2.5 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-300 transition">
+                        Ejemplo complejo (API + Pytest)
+                    </button>
+                </div>
+            </div>
+
+            <textarea
+                id="taskInput"
+                rows="4"
+                class="w-full rounded-lg bg-slate-950 border border-slate-700 p-3.5 text-sm text-slate-100 placeholder-slate-500 focus:outline-none focus:border-indigo-500 focus:ring-1 focus:ring-indigo-500"
+                placeholder="Ej. Desarrolla una API con conteo de palabras y pruebas pytest..."
+            ></textarea>
+
+            <div class="mt-4 flex items-center justify-between">
+                <span class="text-xs text-slate-400">
+                    El código aprobado se guardará en <code class="text-white">workspace/solucion_mvp.py</code>
+                </span>
+                <button
+                    id="executeBtn"
+                    onclick="executeTask()"
+                    class="px-5 py-2.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 disabled:bg-slate-700 disabled:cursor-not-allowed text-sm font-semibold text-white transition flex items-center gap-2 shadow-md"
+                >
+                    <span id="btnText">Ejecutar</span>
+                    <svg id="btnSpinner" class="hidden animate-spin h-4 w-4 text-white" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24">
+                        <circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle>
+                        <path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8v8H4z"></path>
+                    </svg>
+                </button>
+            </div>
+        </section>
+
+        <!-- Tarjeta de respuesta -->
+        <section id="resultSection" class="hidden bg-slate-900 border border-slate-800 rounded-xl p-6 shadow-lg space-y-4">
+            <div class="flex items-center justify-between border-b border-slate-800 pb-3">
+                <h2 class="text-sm font-semibold text-slate-200">Resultado de la ejecución</h2>
+                <div class="flex items-center gap-3">
+                    <span id="iterationsBadge" class="text-xs px-2.5 py-1 rounded bg-slate-800 text-slate-300 font-mono">
+                        Iteraciones: 0/3
+                    </span>
+                    <span id="statusBadge" class="text-xs px-2.5 py-1 rounded font-semibold uppercase">
+                        COMPLETADO
+                    </span>
+                </div>
+            </div>
+
+            <!-- Mensaje final (del Supervisor) -->
+            <div>
+                <h3 class="text-xs font-medium text-slate-400 tracking-wider mb-1">Mensaje final</h3>
+                <p id="finalResultText" class="text-sm text-slate-100 bg-slate-950 p-3.5 rounded-lg border border-slate-800"></p>
+            </div>
+
+            <!-- Errores detectados (si es q existen) -->
+            <div id="errorsContainer" class="hidden">
+                <h3 class="text-xs font-medium text-rose-400 uppercase tracking-wider mb-1">Errores u observaciones detectadas</h3>
+                <ul id="errorsList" class="list-disc list-inside text-sm text-rose-300 bg-rose-950/30 p-3.5 rounded-lg border border-rose-900/50 space-y-1"></ul>
+            </div>
+
+            <!-- Telemetría de Langfuse -->
+            <div class="pt-2 flex items-center justify-between text-xs text-slate-400 border-t border-slate-800">
+                <span>Observabilidad (Langfuse):</span>
+                <span id="traceText" class="font-mono text-indigo-300"></span>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- Pie de página -->
+    <footer class="border-t border-slate-800 py-4 text-center text-xs text-slate-500">
+        Interfaz local conectada a FastAPI 
+    </footer>
+
+    <!-- Lógica de conexión con FastAPI -->
+    <script>
+        function setExample(type) {
+            const input = document.getElementById('taskInput');
+            if (type === 'simple') {
+                input.value = 'Escribe un script en Python que calcule la secuencia de fibonacci hasta el número N de forma recursiva.';
+            } else {
+                input.value = 'Desarrolla una API REST en FastAPI con un endpoint POST /analyze que reciba un texto, cuente palabras y caracteres, e incluya pruebas unitarias con pytest.';
+            }
+        }
+
+        async function executeTask() {
+            const taskInput = document.getElementById('taskInput');
+            const executeBtn = document.getElementById('executeBtn');
+            const btnText = document.getElementById('btnText');
+            const btnSpinner = document.getElementById('btnSpinner');
+            const resultSection = document.getElementById('resultSection');
+
+            const task = taskInput.value.trim();
+            if (!task) {
+                alert('Por favor, escribe una tarea antes de ejecutar.');
+                return;
+            }
+
+            // Estado de carga
+            executeBtn.disabled = true;
+            btnText.textContent = 'Procesando agentes...';
+            btnSpinner.classList.remove('hidden');
+
+            try {
+                // si se abreel archivo vía FastAPI (http://localhost:8000), usa la ruta relativa '/execute'
+                // pero si se abre con doble clic desde Windows apunta a 'http://localhost:8000/execute'
+                const apiUrl = window.location.protocol === 'file:' 
+                    ? 'http://localhost:8000/execute' 
+                    : '/execute';
+
+                const response = await fetch(apiUrl, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ task: task })
+                });
+
+                if (!response.ok) {
+                    throw new Error(`Error HTTP ${response.status}: ${response.statusText}`);
+                }
+
+                const data = await response.json();
+                renderResponse(data);
+
+            } catch (error) {
+                renderResponse({
+                    status: 'error',
+                    final_result: `No se pudo conectar con el servidor FastAPI. Verifica que 'python main.py' esté corriendo. Detalle: ${error.message}`,
+                    iterations: 0,
+                    errors_detected: [error.message],
+                    trace_url: 'Sin conexión'
+                });
+            } finally {
+                executeBtn.disabled = false;
+                btnText.textContent = 'Ejecutar Agentes';
+                btnSpinner.classList.add('hidden');
+            }
+        }
+
+        function renderResponse(data) {
+            const resultSection = document.getElementById('resultSection');
+            const statusBadge = document.getElementById('statusBadge');
+            const iterationsBadge = document.getElementById('iterationsBadge');
+            const finalResultText = document.getElementById('finalResultText');
+            const errorsContainer = document.getElementById('errorsContainer');
+            const errorsList = document.getElementById('errorsList');
+            const traceText = document.getElementById('traceText');
+
+            resultSection.classList.remove('hidden');
+
+            // Status
+            const isSuccess = data.status === 'success';
+            statusBadge.textContent = data.status || 'UNKNOWN';
+            statusBadge.className = isSuccess
+                ? 'text-xs px-2.5 py-1 rounded font-semibold uppercase bg-emerald-500/10 text-emerald-400 border border-emerald-500/30'
+                : 'text-xs px-2.5 py-1 rounded font-semibold uppercase bg-rose-500/10 text-rose-400 border border-rose-500/30';
+
+            // Iteraciones y e mensaje
+            iterationsBadge.textContent = `Iteraciones: ${data.iterations ?? 0}/3`;
+            finalResultText.textContent = data.final_result || 'Sin respuesta.';
+
+            // Errores detectados
+            errorsList.innerHTML = '';
+            if (data.errors_detected && data.errors_detected.length > 0) {
+                errorsContainer.classList.remove('hidden');
+                data.errors_detected.forEach(err => {
+                    const li = document.createElement('li');
+                    li.textContent = err;
+                    errorsList.appendChild(li);
+                });
+            } else {
+                errorsContainer.classList.add('hidden');
+            }
+
+            // Trace URL
+            traceText.textContent = data.trace_url || 'No disponible';
+        }
+    </script>
+</body>
+</html>
